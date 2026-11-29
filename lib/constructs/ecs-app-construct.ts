@@ -219,7 +219,7 @@ export class EcsAppConstruct extends Construct {
         );
 
         return new scheduler.CfnSchedule(this, 'BastionAutoStopSchedule', {
-            name: 'low-budget-bastion-auto-stop',
+            name: `${cdk.Stack.of(this).stackName}-bastion-auto-stop`,
             description:
                 'Desliga automaticamente a EC2 Bastion todos os dias às 20:00 (America/Sao_Paulo).',
             scheduleExpression: 'cron(0 20 * * ? *)',
