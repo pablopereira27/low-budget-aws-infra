@@ -1,0 +1,88 @@
+name: CD - Deploy AWS CDK Infra
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      compute_type:
+        description: 'Modo de computação (sobrescreve a variable COMPUTE_TYPE se informado)'
+        required: false
+        type: choice
+        options:
+          - ''
+          - ec2
+          - ecs
+      container_image:
+        description: 'Imagem Docker (obrigatória no modo ecs; sobrescreve CONTAINER_IMAGE se informada)'
+        required: false
+        type: string
+
+permissions:
+  id-token: write # Necessário para autenticação OIDC na AWS (sem chaves estáticas)
+  contents: read
+
+jobs:
+  deploy-infra:
+    name: Deploy AWS CDK Stack
+    runs-on: ubuntu-latest
+    # Trava de segurança: o deploy real SÓ roda se ENABLE_AWS_DEPLOY estiver explicitamente como "true"
+    if: ${{ vars.ENABLE_AWS_DEPLOY == 'true' }}
+
+    env:
+      COMPUTE_TYPE: ${{ inputs.compute_type || vars.COMPUTE_TYPE }}
+      CONTAINER_IMAGE: ${{ inputs.container_image || vars.CONTAINER_IMAGE }}
+      CDK_DEFAULT_ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      CDK_DEFAULT_REGION: ${{ vars.AWS_REGION || 'us-west-2' }}
+
+    steps:
+      - name: Validar Secrets e Variables obrigatórios (Fail Fast)
+        env:
+          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+        run: |
+          if [ -z "$AWS_ROLE_TO_ASSUME" ]; then
+            echo "ERRO: Secret AWS_ROLE_TO_ASSUME não configurado."
+            exit 1
+          fi
+          if [ -z "$CDK_DEFAULT_ACCOUNT" ]; then
+            echo "ERRO: Secret AWS_ACCOUNT_ID não configurado."
+            exit 1
+          fi
+          if [ "$COMPUTE_TYPE" != "ec2" ] && [ "$COMPUTE_TYPE" != "ecs" ]; then
+            echo "ERRO: Variable COMPUTE_TYPE deve ser 'ec2' ou 'ecs' (recebido: '$COMPUTE_TYPE')."
+            exit 1
+          fi
+          if [ "$COMPUTE_TYPE" = "ecs" ] && [ -z "$CONTAINER_IMAGE" ]; then
+            echo "ERRO: Variable CONTAINER_IMAGE é obrigatória quando COMPUTE_TYPE=ecs."
+            exit 1
+          fi
+
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20 com cache do npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Validar tipagem TypeScript
+        run: npm run build
+
+      - name: Executar testes unitários (Jest)
+        run: npm test
+
+      - name: Autenticar na AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.CDK_DEFAULT_REGION }}
+
+      - name: Visualizar alterações (CDK Diff)
+        run: npx cdk diff
+
+      - name: Aplicar infraestrutura na AWS (CDK Deploy)
+        run: npx cdk deploy --require-approval never

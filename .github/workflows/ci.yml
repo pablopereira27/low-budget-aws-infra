@@ -1,0 +1,46 @@
+name: CI - AWS CDK Infra
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-infra:
+    name: Build, Test & CDK Synth
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20 com cache do npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependências (determinístico)
+        run: npm ci
+
+      - name: Validar tipagem TypeScript
+        run: npm run build
+
+      - name: Executar testes unitários (Jest)
+        run: npm test
+
+      - name: Sintetizar CloudFormation (modo EC2)
+        env:
+          COMPUTE_TYPE: ec2
+        run: npm run synth
+
+      - name: Sintetizar CloudFormation (modo ECS)
+        env:
+          COMPUTE_TYPE: ecs
+          CONTAINER_IMAGE: my-org/my-app:ci-validation
+        run: npm run synth

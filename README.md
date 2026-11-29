@@ -91,6 +91,10 @@ Cada escolha desta stack foi feita deliberadamente para **cortar custos fixos da
 
 ```text
 .
+├── .github/
+│   └── workflows/
+│       ├── ci.yml               # CI gratuito (build, testes Jest e cdk synth nos modos EC2 e ECS)
+│       └── deploy.yml           # CD real na AWS via OIDC (travado por ENABLE_AWS_DEPLOY=true)
 ├── bin/
 │   └── index.ts                 # Entrypoint da aplicação CDK (instancia App e Stack)
 ├── config/
@@ -132,6 +136,52 @@ COMPUTE_TYPE=ecs CONTAINER_IMAGE=my-org/my-app:1.0.0 npm run synth
 ```
 
 > **Nota:** Nenhum dos comandos acima realiza deploy ou gera cobranças na AWS. Por segurança (*Fail Fast*), omitir `COMPUTE_TYPE` (ou omitir `CONTAINER_IMAGE` no modo `ecs`) interrompe a execução com erro explícito.
+
+---
+
+## CI/CD com GitHub Actions
+
+O projeto possui **dois workflows separados** em `.github/workflows/`:
+
+1. **[ci.yml](.github/workflows/ci.yml) — Validação contínua (100% gratuita, sempre ativa):**  
+   Dispara em todo `push` e `pull_request` para a `main` (e manualmente via `workflow_dispatch`). Executa `npm ci` → `npm run build` → `npm test` → `cdk synth` nos modos `ec2` e `ecs` sem precisar de conta ou credenciais AWS.
+2. **[deploy.yml](.github/workflows/deploy.yml) — Deploy real na AWS via OIDC (desabilitado por padrão):**  
+   Pronto para provisionar a infraestrutura real em uma conta AWS usando autenticação segura via **OIDC** (`id-token: write`, sem chaves estáticas `ACCESS_KEY`/`SECRET_KEY`), rodando `cdk diff` e `cdk deploy --require-approval never`.
+
+### Como configurar as variáveis no repositório do GitHub
+
+No seu repositório no GitHub, acesse:  
+**Settings → Secrets and variables → Actions**
+
+#### 1. Aba **Secrets** (dados sensíveis — mascarados nos logs)
+
+| Secret | Obrigatório? | Descrição |
+| :--- | :--- | :--- |
+| `AWS_ACCOUNT_ID` | Sim (para deploy) | ID de 12 dígitos da conta AWS de destino |
+| `AWS_ROLE_TO_ASSUME` | Sim (para deploy) | ARN da IAM Role configurada com Trust Policy para o OIDC do GitHub Actions (ex.: `arn:aws:iam::123456789012:role/github-actions-cdk-deploy`) |
+
+#### 2. Aba **Variables** (configurações do ambiente)
+
+| Variable | Obrigatório? | Exemplo | Descrição |
+| :--- | :--- | :--- | :--- |
+| `ENABLE_AWS_DEPLOY` | **Trava de segurança** | `true` | **Habilita o deploy real na AWS** (qualquer valor diferente de `true`, ou ausente, mantém o deploy desligado) |
+| `COMPUTE_TYPE` | Sim (para deploy) | `ec2` ou `ecs` | Define qual Construct será provisionado |
+| `CONTAINER_IMAGE` | Somente se `ecs` | `123456789012.dkr.ecr.us-west-2.amazonaws.com/my-app:1.0.0` | Imagem Docker utilizada no ECS Fargate |
+| `AWS_REGION` | Opcional | `us-west-2` | Região AWS de deploy (padrão: `us-west-2`) |
+
+### ⚠️ Atenção: Habilitação do Deploy Real (`ENABLE_AWS_DEPLOY`)
+
+Por segurança — para garantir que um simples `git push` nunca provisione recursos pagos por acidente — o job `deploy-infra` em `.github/workflows/deploy.yml` possui a trava:
+
+```yaml
+if: ${{ vars.ENABLE_AWS_DEPLOY == 'true' }}
+```
+
+Para **ativar o deploy real na AWS** em um projeto de produção:
+1. Execute **`npx cdk bootstrap`** uma única vez na conta e região de destino;
+2. Configure o provedor OIDC do GitHub no IAM da AWS e crie a Role correspondente;
+3. Cadastre os **Secrets** e **Variables** listados acima no GitHub;
+4. Por último, crie/altere a variable **`ENABLE_AWS_DEPLOY`** para **`true`**. A partir desse momento, merges na `main` (ou disparos manuais em **Actions → CD - Deploy AWS CDK Infra → Run workflow**) aplicarão a infraestrutura na AWS.
 
 ---
 
