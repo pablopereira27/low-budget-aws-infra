@@ -1,6 +1,94 @@
 # low-budget-aws-infra
 
-Infraestrutura como Código (**IaC**) com **AWS CDK (TypeScript)** projetada para hospedar uma aplicação web Node.js + MySQL com **foco em baixo custo** e boas práticas de segurança, validada **100% localmente** com testes unitários em **Jest** e síntese offline de **CloudFormation**.
+![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![AWS CDK](https://img.shields.io/badge/AWS_CDK-2.278.0-FF9900?style=for-the-badge&logo=amazonwebservices&logoColor=white)
+![Jest](https://img.shields.io/badge/Jest-30.5.2-C21325?style=for-the-badge&logo=jest&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI%2FCD-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
+![MySQL](https://img.shields.io/badge/RDS_MySQL-8.0-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
+
+Infraestrutura como Código (**IaC**) com **AWS CDK (TypeScript)** para provisionar uma aplicação web Node.js + MySQL na AWS com **foco em baixo custo**, segurança por padrão e governança via testes unitários em **Jest** e pipelines **GitHub Actions** — validável **100% localmente e a custo zero**.
+
+---
+
+## Sumário
+
+1. [Como Usar](#como-usar)
+2. [Objetivo e Cenário de Uso](#objetivo-e-cenário-de-uso)
+3. [Diagramas de Arquitetura](#diagramas-de-arquitetura)
+4. [Decisões de Economia e Trade-offs](#decisões-de-economia-e-trade-offs)
+5. [Estrutura do Projeto](#estrutura-do-projeto)
+6. [CI/CD com GitHub Actions](#cicd-com-github-actions)
+7. [Acesso Seguro ao RDS Privado](#acesso-seguro-ao-rds-privado)
+8. [Acesso ao S3 Privado pela Aplicação](#acesso-ao-s3-privado-pela-aplicação)
+9. [Licença](#licença)
+
+---
+
+## Como Usar
+
+Pré-requisito: **Node.js 20+**.
+
+### 1. Testar e validar localmente (100% offline / custo zero)
+
+```bash
+# 1. Clonar o repositório
+git clone https://github.com/pablopereira27/low-budget-aws-infra.git
+cd low-budget-aws-infra
+
+# 2. Instalar dependências
+npm install
+
+# 3. Validar tipagem TypeScript
+npm run build
+
+# 4. Rodar testes unitários da infraestrutura (Jest — cobre EC2, ECS e env-config)
+npm test
+
+# 5. Sintetizar o template CloudFormation localmente (gera cdk.out/)
+# Modo EC2:
+COMPUTE_TYPE=ec2 npm run synth
+
+# Modo ECS (Docker Fargate + ALB — CONTAINER_IMAGE obrigatório):
+COMPUTE_TYPE=ecs CONTAINER_IMAGE=my-org/my-app:1.0.0 npm run synth
+```
+
+> **Nota:** Nenhum dos comandos acima realiza deploy ou gera cobranças na AWS. Por segurança (*Fail Fast*), omitir `COMPUTE_TYPE` (ou omitir `CONTAINER_IMAGE` no modo `ecs`) interrompe a execução com erro explícito.
+
+### 2. Usar em um caso real (deploy na sua conta AWS)
+
+> **⚠️ Aviso de custo e segurança:** o deploy real **vem desabilitado por padrão** e **gera custos reais na sua conta AWS** (EC2/ECS, RDS, EBS, ALB no modo ECS, etc.). Só habilite o deploy quando estiver pronto para provisionar a infraestrutura.
+
+1. **Faça um Fork ou clone** deste repositório para a sua conta/organização no GitHub.
+2. **Personalize o domínio e o Route 53:** substitua `cliente-exemplo.com` e `Z0123456789PLACEHOLDER` em `lib/constructs/ec2-app-construct.ts`, `lib/constructs/ecs-app-construct.ts` e `config/nginx-app.conf` pelos dados reais da sua Hosted Zone na AWS.
+3. **Prepare a conta AWS (apenas 1 vez por conta/região):**
+   ```bash
+   # Autentique no AWS CLI (aws sso login ou aws configure) e rode o bootstrap do CDK:
+   npx cdk bootstrap aws://<SEU_AWS_ACCOUNT_ID>/us-west-2
+   ```
+4. **Escolha como fazer o deploy:**
+   - **Opção A — Deploy manual via terminal (AWS CLI autenticado):**
+     ```bash
+     # Exemplo no modo EC2:
+     export CDK_DEFAULT_ACCOUNT=<SEU_AWS_ACCOUNT_ID>
+     export CDK_DEFAULT_REGION=us-west-2
+     export COMPUTE_TYPE=ec2
+
+     npx cdk diff
+     npx cdk deploy
+     ```
+     *(No modo ECS, defina também `export COMPUTE_TYPE=ecs` e `export CONTAINER_IMAGE=<sua-imagem-docker>` antes do `cdk diff` / `cdk deploy`.)*
+   - **Opção B — Deploy automatizado via GitHub Actions (recomendado):**
+     1. Cadastre os **Secrets** (`AWS_ACCOUNT_ID`, `AWS_ROLE_TO_ASSUME`) e **Variables** (`COMPUTE_TYPE`, `AWS_REGION`, e `CONTAINER_IMAGE` se `ecs`) em **Settings → Secrets and variables → Actions**;
+     2. **Habilite o deploy** criando a variable **`ENABLE_AWS_DEPLOY=true`** (sem isso, o workflow de deploy é ignorado por segurança);
+     3. Faça merge na `main` ou dispare manualmente em **Actions → CD - Deploy AWS CDK Infra → Run workflow**. *(Detalhes completos na seção [CI/CD com GitHub Actions](#cicd-com-github-actions).)*
+5. **Para encerrar e parar cobranças (quando não precisar mais do ambiente):**
+   ```bash
+   npx cdk destroy
+   ```
+
+---
 
 ## Objetivo e Cenário de Uso
 
@@ -109,33 +197,10 @@ Cada escolha desta stack foi feita deliberadamente para **cortar custos fixos da
 ├── test/
 │   ├── env-config.test.ts       # Testes unitários das validações de ambiente
 │   └── low-budget-stack.test.ts # Testes unitários de infra (Jest + CDK Assertions)
+├── cdk.context.json             # Cache determinístico de contexto do AWS CDK
 ├── cdk.json                     # Configuração da CLI do AWS CDK
 └── package.json
 ```
-
-## Como Rodar Localmente (100% Offline / Custo Zero)
-
-Pré-requisito: **Node.js 20+**.
-
-```bash
-# 1. Instalar dependências
-npm install
-
-# 2. Validar tipagem TypeScript
-npm run build
-
-# 3. Rodar testes unitários da infraestrutura (Jest — cobre EC2, ECS e env-config)
-npm test
-
-# 4. Sintetizar o template CloudFormation localmente (gera cdk.out/)
-# Modo EC2:
-COMPUTE_TYPE=ec2 npm run synth
-
-# Modo ECS (Docker Fargate + ALB — CONTAINER_IMAGE obrigatório):
-COMPUTE_TYPE=ecs CONTAINER_IMAGE=my-org/my-app:1.0.0 npm run synth
-```
-
-> **Nota:** Nenhum dos comandos acima realiza deploy ou gera cobranças na AWS. Por segurança (*Fail Fast*), omitir `COMPUTE_TYPE` (ou omitir `CONTAINER_IMAGE` no modo `ecs`) interrompe a execução com erro explícito.
 
 ---
 
@@ -169,7 +234,7 @@ No seu repositório no GitHub, acesse:
 | `CONTAINER_IMAGE` | Somente se `ecs` | `123456789012.dkr.ecr.us-west-2.amazonaws.com/my-app:1.0.0` | Imagem Docker utilizada no ECS Fargate |
 | `AWS_REGION` | Opcional | `us-west-2` | Região AWS de deploy (padrão: `us-west-2`) |
 
-### ⚠️ Atenção: Habilitação do Deploy Real (`ENABLE_AWS_DEPLOY`)
+### Atenção: Habilitação do Deploy Real (`ENABLE_AWS_DEPLOY`)
 
 Por segurança — para garantir que um simples `git push` nunca provisione recursos pagos por acidente — o job `deploy-infra` em `.github/workflows/deploy.yml` possui a trava:
 
@@ -185,7 +250,7 @@ Para **ativar o deploy real na AWS** em um projeto de produção:
 
 ---
 
-## Acesso Seguro ao RDS Privado (SSM Session Manager + MySQL Workbench)
+## Acesso Seguro ao RDS Privado
 
 O banco de dados RDS permanece **100% isolado em subnets privadas (`publiclyAccessible: false`)** — nunca exposto à internet.
 
@@ -254,7 +319,7 @@ aws ec2 stop-instances --instance-ids <INSTANCE_ID_DA_BASTION>
 
 ---
 
-## Acesso ao S3 Privado pela Aplicação (IAM Role + Presigned URL)
+## Acesso ao S3 Privado pela Aplicação
 
 O bucket S3 criado por esta stack bloqueia 100% do acesso público (`BLOCK_ALL`). A aplicação Node.js (tanto na **EC2** quanto no **ECS Fargate**) gerencia os arquivos de forma segura sem precisar expor o bucket nem salvar chaves estáticas:
 
@@ -301,3 +366,9 @@ export async function generateUploadUrl(key: string, contentType: string): Promi
   return getSignedUrl(s3Client, command, { expiresIn: 300 });
 }
 ```
+
+---
+
+## Licença
+
+Este projeto está licenciado sob a **Licença MIT** — veja o arquivo [LICENSE](LICENSE) para mais detalhes.

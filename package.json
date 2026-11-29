@@ -1,16 +1,43 @@
 {
     "name": "low-budget-aws-infra",
     "version": "1.0.0",
-    "description": "",
-    "main": "index.js",
+    "description": "Low-budget AWS infrastructure as code (IaC) using AWS CDK and TypeScript, supporting EC2 or ECS Fargate + ALB, private RDS MySQL, private S3, SSM, CloudWatch, Jest tests, and GitHub Actions CI/CD.",
+    "main": "bin/index.ts",
     "scripts": {
         "build": "tsc --noEmit",
         "test": "jest",
         "cdk": "cdk",
         "synth": "cdk synth"
     },
-    "author": "pablopereira27@gmail.com",
-    "license": "ISC",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/pablopereira27/low-budget-aws-infra.git"
+    },
+    "bugs": {
+        "url": "https://github.com/pablopereira27/low-budget-aws-infra/issues"
+    },
+    "homepage": "https://github.com/pablopereira27/low-budget-aws-infra#readme",
+    "keywords": [
+        "aws",
+        "aws-cdk",
+        "iac",
+        "typescript",
+        "cloudformation",
+        "ec2",
+        "ecs",
+        "fargate",
+        "rds",
+        "mysql",
+        "s3",
+        "ssm",
+        "cloudwatch",
+        "jest",
+        "github-actions",
+        "devops",
+        "low-budget"
+    ],
+    "author": "Pablo Pereira <pablopereira27@gmail.com>",
+    "license": "MIT",
     "dependencies": {
         "aws-cdk-lib": "^2.278.0",
         "constructs": "^10.8.1"
